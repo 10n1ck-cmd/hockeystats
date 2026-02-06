@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Hockey Coach WebApp 2.2</title>
+<style>
+body { font-family: Arial; background: #f2f2f2; padding: 15px; }
+h2 { text-align: center; margin-top:10px; }
+input, button { font-size: 16px; }
+button { padding: 10px; margin:3px; border:none; border-radius:8px; cursor:pointer; box-shadow:0 1px 3px rgba(0,0,0,0.2); }
+button.selected { background: #00c853; color:white; }
+.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap:5px; margin-top:5px; }
+.action-btn { background:#007bff; color:white; font-weight:bold; width:100%; margin-top:5px; }
+table { width:100%; border-collapse: collapse; margin-top:15px; background:white; }
+th,td { padding:6px; border-bottom:1px solid #ddd; text-align:center; }
+th { background:#007bff; color:white; }
+</style>
+</head>
+<body>
+
+<h2>🏒 Hockey Coach WebApp 2.2</h2>
+
+<!-- Экран ввода игроков -->
+<div id="setupScreen">
+<p>Введите номера игроков (через запятую, максимум 20):</p>
+<input type="text" id="playerInput" placeholder="Например: 4,7,9,12,18" style="width:80%">
+<button class="action-btn" onclick="setupPlayers()">Подтвердить заявку</button>
+</div>
+
+<!-- Экран матча -->
+<div id="matchScreen" style="display:none;">
+<h3>Выбор пятёрки на льду (кликните до 5 игроков)</h3>
+<div class="grid" id="icePlayers"></div>
+
+<h3>ГОЛ нашей команды</h3>
+<p>Выберите забившего и ассистов (1–2):</p>
+<div class="grid" id="scorerPlayers"></div>
+<button class="action-btn" onclick="goalForUs()">Подтвердить гол</button>
+
+<h3>ГОЛ соперника</h3>
+<button class="action-btn" onclick="goalAgainst()">Пропущенная шайба</button>
+
+<h3>Удаление</h3>
+<div class="grid" id="penaltyPlayers"></div>
+<button class="action-btn" onclick="addPenalty()">Добавить удаление</button>
+
+<h3>Управление матча</h3>
+<button class="action-btn" onclick="resetMatch()" style="background:#ff5722">Сброс матча</button>
+<button class="action-btn" onclick="newGame()" style="background:#795548">Новый матч</button>
+<button class="action-btn" onclick="exportCSV()" style="background:#4caf50">Экспорт статистики CSV</button>
+
+<h3>📊 Статистика</h3>
+<table>
+<thead><tr><th>#</th><th>G</th><th>A</th><th>PIM</th><th>+/-</th></tr></thead>
+<tbody id="statsTable"></tbody>
+</table>
+</div>
+
+<script>
+let players = [];
+let stats = {};
+let onIce = new Set();
+let scorerSelected = null;
+let assistSelected = new Set();
+let penaltySelected = null;
+
+// === Setup игроков ===
+function setupPlayers(){
+  let input = document.getElementById('playerInput').value;
+  let nums = input.split(',').map(s=>s.trim()).filter(s=>s!=="");
+  if(nums.length>20) { alert("Максимум 20 игроков"); return;}
+  players = nums;
+  stats = {};
+  players.forEach(p => stats[p]={g:0,a:0,pim:0,pm:0});
+  document.getElementById('setupScreen').style.display='none';
+  document.getElementById('matchScreen').style.display='block';
+  renderMatchScreen();
+}
+
+// === Рендер матча ===
+function renderMatchScreen(){
+  const iceDiv = document.getElementById('icePlayers');
+  const scorerDiv = document.getElementById('scorerPlayers');
+  const penaltyDiv = document.getElementById('penaltyPlayers');
+
+  iceDiv.innerHTML=''; scorerDiv.innerHTML=''; penaltyDiv.innerHTML='';
+
+  players.forEach(p=>{
+    // пятёрка на льду
+    let btn = document.createElement('button'); btn.innerText='#'+p;
+    btn.onclick=()=>toggleOnIce(p);
+    if(onIce.has(p)) btn.classList.add('selected');
+    iceDiv.appendChild(btn);
+
+    // scorer + ассисты
+    let sbtn = document.createElement('button'); sbtn.innerText='#'+p;
+    sbtn.onclick=()=>toggleScorer(p);
+    if(p===scorerSelected || assistSelected.has(p)) sbtn.classList.add('selected');
+    scorerDiv.appendChild(sbtn);
+
+    // удаление
+    let pbtn = document.createElement('button'); pbtn.innerText='#'+p;
+    pbtn.onclick=()=>{penaltySelected=p; renderMatchScreen();}
+    if(p===penaltySelected) pbtn.classList.add('selected');
+    penaltyDiv.appendChild(pbtn);
+  });
+  updateTable();
+}
+
+// === Пятёрка на льду ===
+function toggleOnIce(p){
+  if(onIce.has(p)) onIce.delete(p);
+  else{ if(onIce.size>=5){alert("На льду только 5 полевых!"); return;} onIce.add(p);}
+  renderMatchScreen();
+}
+
+// === Выбор scorer/ассистов ===
+function toggleScorer(p){
+  if(p===scorerSelected) { scorerSelected=null; }
+  else if(!scorerSelected) { scorerSelected=p; }
+  else{
+    if(assistSelected.has(p)){ assistSelected.delete(p); }
+    else{
+      if(assistSelected.size>=2){ alert("Можно выбрать максимум 2 ассиста"); return;}
+      assistSelected.add(p);
+    }
+  }
+  renderMatchScreen();
+}
+
+// === Гол нашей команды ===
+function goalForUs(){
+  if(!scorerSelected){alert("Выбери забившего"); return;}
+  if(onIce.size!==5){alert("Выбери 5 игроков на льду"); return;}
+  stats[scorerSelected].g++;
+  assistSelected.forEach(a=>stats[a].a++);
+  onIce.forEach(p=>stats[p].pm++);
+  scorerSelected=null; assistSelected.clear(); renderMatchScreen();
+}
+
+// === Гол соперника ===
+function goalAgainst(){
+  if(onIce.size!==5){alert("Выбери 5 игроков на льду"); return;}
+  onIce.forEach(p=>stats[p].pm--);
+  renderMatchScreen();
+}
+
+// === Удаление ===
+function addPenalty(){
+  if(!penaltySelected){alert("Выбери игрока для удаления"); return;}
+  stats[penaltySelected].pim++;
+  penaltySelected=null;
+  renderMatchScreen();
+}
+
+// === Обновление таблицы ===
+function updateTable(){
+  const table = document.getElementById('statsTable');
+  table.innerHTML='';
+  players.forEach(p=>{
+    let s=stats[p];
+    table.innerHTML+=`<tr><td>#${p}</td><td>${s.g}</td><td>${s.a}</td><td>${s.pim}</td><td>${s.pm}</td></tr>`;
+  });
+}
+
+// === Сброс текущего матча ===
+function resetMatch(){
+  if(!confirm("Сбросить матч? Все данные будут потеряны")) return;
+  stats = {};
+  players.forEach(p => stats[p]={g:0,a:0,pim:0,pm:0});
+  onIce.clear();
+  scorerSelected=null;
+  assistSelected.clear();
+  penaltySelected=null;
+  renderMatchScreen();
+}
+
+// === Новый матч ===
+function newGame(){
+  if(!confirm("Начать новый матч? Все данные текущей заявки будут потеряны")) return;
+  players = [];
+  stats = {};
+  onIce.clear();
+  scorerSelected=null;
+  assistSelected.clear();
+  penaltySelected=null;
+  document.getElementById('setupScreen').style.display='block';
+  document.getElementById('matchScreen').style.display='none';
+  document.getElementById('playerInput').value='';
+}
+
+// === Экспорт статистики в CSV ===
+function exportCSV(){
+  let csv = "Игрок,Голы,Ассисты,Удаления,+/-\n";
+  players.forEach(p=>{
+    let s=stats[p];
+    csv+=`#${p},${s.g},${s.a},${s.pim},${s.pm}\n`;
+  });
+  const blob = new Blob([csv], {type:'text/csv'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'hockey_stats.csv';
+  link.click();
+}
+</script>
+</body>
+</html>
